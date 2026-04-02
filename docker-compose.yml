@@ -1,0 +1,92 @@
+version: '3.9'
+
+networks:
+  esante-network:
+    driver: bridge
+
+services:
+
+  # ─── AUTH DB (MariaDB) ───────────────────────────────────────────
+  auth-db:
+    image: mariadb:11
+    container_name: auth-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: auth_db
+      MYSQL_USER: auth_user
+      MYSQL_PASSWORD: auth_pass
+    volumes:
+      - auth-db-data:/var/lib/mysql
+    networks:
+      - esante-network
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── AUTH API (TypeScript / Bun + Hono) ─────────────────────────
+  auth-api:
+    build:
+      context: ./auth
+      dockerfile: Dockerfile
+    container_name: auth-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DB_HOST: auth-db
+      DB_PORT: 3306
+      DB_NAME: auth_db
+      DB_USER: auth_user
+      DB_PASSWORD: auth_pass
+      JWT_SECRET: super_secret_jwt_key_change_in_prod
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      HEALTH_API_URL: http://health-api:8000
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    networks:
+      - esante-network
+
+  # ─── HEALTH DB (MongoDB) ─────────────────────────────────────────
+  health-db:
+    image: mongo:7
+    container_name: health-db
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: health_db
+    volumes:
+      - health-db-data:/data/db
+    networks:
+      - esante-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── HEALTH API (Python / FastAPI) ───────────────────────────────
+  health-api:
+    build:
+      context: ./health
+      dockerfile: Dockerfile
+    container_name: health-api
+    restart: unless-stopped
+    # Pas de ports exposés sur la machine hôte (accès via auth-api uniquement)
+    environment:
+      PORT: 8000
+      MONGO_URL: mongodb://health-db:27017
+      MONGO_DB_NAME: health_db
+    depends_on:
+      health-db:
+        condition: service_healthy
+    networks:
+      - esante-network
+
+volumes:
+  auth-db-data:
+  health-db-data:

@@ -1,0 +1,13 @@
+pandas
+fastapi
+uvicorn[standard]
+motor
+pymongo
+pydantic
+pydantic-settings
+python-dotenv
+tensorflow
+scikit-learn==1.6.1
+joblib
+numpy
+dill
